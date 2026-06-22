@@ -1,0 +1,15 @@
+(* Source files for the sml-synth library, in dependency order.
+   Vendored deps (sml-complex, then sml-fft, then sml-wav) come before our own
+   sources. *)
+
+$(SML_LIB)/basis/basis.mlb
+
+../sml-complex/complex.sig
+../sml-complex/complex.sml
+../sml-fft/fft.sig
+../sml-fft/fft.sml
+../sml-wav/wav.sig
+../sml-wav/wav.sml
+
+synth.sig
+synth.sml
