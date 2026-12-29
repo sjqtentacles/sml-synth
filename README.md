@@ -23,7 +23,8 @@ the demo asset is bit-for-bit equal under MLton and Poly/ML).
 
 - **`Synth.Wavetable`** — build a one-cycle table from harmonic amplitudes,
   `sample` it with linear interpolation, and `render` at a frequency.
-- **`Synth.additive`** / **`additiveOsc`** — sum of harmonic partials.
+- **`Synth.additive`** / **`additiveOsc`** — sum of harmonic partials; those at
+  or above half the sample rate are left out rather than aliased.
 - **`Synth.fm2`** / **`fmN`** / **`fmOsc`** — 2- and N-operator FM.
 - **`Synth.voice`** / **`note`** — oscillator + `Wav.Adsr` + gain → a note.
 - **`Synth.mixdown`** — polyphonic render of timed `event`s into one buffer.
@@ -154,17 +155,18 @@ examples/
   demo.sml       wavetable instrument + melody/chord + WAV export
 test/
   harness.sml    shared assertion harness
-  test.sml       sine-reduction, voice, mixdown & WAV vectors (24 checks)
+  test.sml       sine-reduction, voice, mixdown & WAV vectors (39 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-24 deterministic checks: wavetable interpolation (hand vectors); a single unit
+39 deterministic checks: wavetable interpolation (hand vectors); a single unit
 additive partial, FM with index 0, empty FM, and a single-harmonic wavetable all
 reducing to `Wav.sine`; a two-partial additive matching a manual harmonic mix;
-note length = `floor (dur*rate)`, ADSR shaping, and velocity scaling; mixdown of
+note length = `floor (dur*rate)` (whole-sample durations not cut short by
+rounding), partials above half the sample rate left out, wavetable harmonic limits, ADSR shaping, and velocity scaling; mixdown of
 non-overlapping notes equalling their concatenation and overlapping notes
 peak-limiting to `[~1, 1]`; and a 16-bit WAV asset checked structurally (RIFF/
 WAVE markers, byte length) plus a **fixed byte checksum** that both compilers

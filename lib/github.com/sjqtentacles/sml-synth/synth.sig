@@ -16,7 +16,9 @@
 signature SYNTH =
 sig
   (* A sample generator: given a frequency (Hz), duration (s) and sample rate
-     (Hz), produce `floor (dur * rate)` mono samples. *)
+     (Hz), produce `floor (dur * rate)` mono samples. Here and below a product
+     within a millionth of a sample under a whole number counts as that whole
+     number, so 0.7 s at 44100 Hz is 30870 samples. *)
   type oscillator = { freq : real, dur : real, rate : int } -> real array
 
   (* ---- Wavetable oscillators ---- *)
@@ -27,10 +29,12 @@ sig
     (* Build a one-cycle table of `size` samples whose harmonic content is the
        given amplitude list: partial k (0-based) is a sine of frequency
        (k+1)/size cycles per sample with amplitude `List.nth (amps, k)`.
-       `[1.0]` yields a single-cycle sine. *)
+       `[1.0]` yields a single-cycle sine. Raises `Domain` if `size <= 0`, or
+       if a harmonic the table cannot hold (2 * (k+1) >= size) has a nonzero
+       amplitude. *)
     val fromHarmonics : { size : int, amps : real list } -> t
 
-    (* Wrap an existing one-cycle table (must be non-empty). *)
+    (* Copy an existing one-cycle table (must be non-empty, else `Domain`). *)
     val fromArray : real array -> t
 
     val size : t -> int
@@ -43,7 +47,8 @@ sig
     val render : t -> oscillator
   end
 
-  (* A pure sine oscillator (sample 0 = 0.0); identical to `Wav.sine`. *)
+  (* A pure sine oscillator (sample 0 = 0.0): the samples of `Wav.sine`, with
+     the length rule above. *)
   val sineOsc : oscillator
 
   (* ---- Additive synthesis ----
@@ -53,8 +58,10 @@ sig
 
          y[n] = sum_k amp_k * sin (2*pi*freq*(k+1)*n/rate + phase_k).
 
-     Amplitudes are absolute (no normalization), so a single unit partial is
-     exactly a sine. *)
+     Partials at or above half the sample rate (`freq * (k+1) >= rate / 2`)
+     cannot be represented and are left out. Amplitudes are absolute (no
+     normalization), so a single unit partial below that limit is exactly a
+     sine. *)
   val additive : { freq : real, dur : real, rate : int,
                    partials : { amp : real, phase : real } list } -> real array
   val additiveOsc : { amp : real, phase : real } list -> oscillator
