@@ -115,6 +115,48 @@ struct
       val () = check "decode round-trips samples"
                  (let val { samples, ... } = Wav.decode wav
                   in arrEq 1.0e~3 (tone, samples) end)
+
+      (* ------------- aliasing ------------- *)
+      val () = section "Additive: partials at or above rate/2 are left out"
+      fun silent a = Array.all (fn x => Real.== (x, 0.0)) a
+      val unit = { amp = 1.0, phase = 0.0 }
+      val none = { amp = 0.0, phase = 0.0 }
+      fun add (freq, partials) =
+        Synth.additive { freq = freq, dur = 0.0005, rate = rate, partials = partials }
+      val () = check "12 kHz partial at 16 kHz" (silent (add (6000.0, [none, unit])))
+      val () = check "partial exactly at rate/2"
+                 (silent (add (4000.0, [none, { amp = 1.0, phase = 1.0 }])))
+      val () = check "partial just below rate/2 is kept" (not (silent (add (3999.0, [none, unit]))))
+      val () = check "lower partials are unaffected"
+                 (arrEq 1e~12 (add (6000.0, [unit]), add (6000.0, [unit, unit, unit])))
+
+      (* ------------- lengths ------------- *)
+      val () = section "Lengths: whole-sample durations are not cut short"
+      fun len (r, dur) =
+        Array.length (Synth.note v r { freq = 440.0, dur = dur, velocity = 1.0 })
+      val () = checkInt "0.7 s at 44100" (30870, len (44100, 0.7))
+      val () = checkInt "2.01 s at 8000" (16080, len (8000, 2.01))
+      val () = checkInt "partial samples are still dropped" (7, len (8000, 0.00099))
+      val () = checkInt "negative duration is empty" (0, len (8000, ~1.0))
+      val () = checkInt "mixdown offset 2.01 s at 8000" (16160,
+                 Array.length (Synth.mixdown v 8000
+                   [{ startSec = 2.01, durSec = 0.01, freq = 440.0, velocity = 1.0 }]))
+
+      (* ------------- wavetable input ------------- *)
+      val () = section "Wavetable: harmonic limit and copying"
+      fun rejects (size, amps) =
+        (ignore (Synth.Wavetable.fromHarmonics { size = size, amps = amps }); false)
+        handle Domain => true | _ => false
+      val () = check "harmonic 3 in a 4-sample table" (rejects (4, [0.0, 0.0, 1.0]))
+      val () = check "harmonic 2 in a 4-sample table" (rejects (4, [0.0, 1.0]))
+      val () = check "harmonic 1 in a 4-sample table is fine" (not (rejects (4, [1.0])))
+      val () = check "harmonic 2 in a 5-sample table is fine" (not (rejects (5, [0.0, 1.0])))
+      val () = check "zero amplitudes past the limit are fine" (not (rejects (4, [1.0, 0.0, 0.0])))
+      val source = Array.fromList [0.0, 1.0, 2.0, 3.0]
+      val copied = Synth.Wavetable.fromArray source
+      val () = Array.update (source, 0, 9.0)
+      val () = check "fromArray copies its argument"
+                 (approx 1e~12 (0.0, Synth.Wavetable.sample copied 0.0))
     in
       Harness.run ()
     end

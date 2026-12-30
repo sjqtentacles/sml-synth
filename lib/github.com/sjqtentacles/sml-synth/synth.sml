@@ -10,7 +10,10 @@ struct
 
   type oscillator = { freq : real, dur : real, rate : int } -> real array
 
-  fun nSamples (dur, rate) = Int.max (0, Real.floor (dur * real rate))
+  (* Whole samples in a time span. The product can land just under a whole
+     number (0.7 * 44100.0 < 30870.0), so a millionth of a sample is added
+     before flooring. *)
+  fun nSamples (dur, rate) = Int.max (0, Real.floor (dur * real rate + 1E~6))
 
   (* ------------------------------------------------------------------ *)
   (* wavetable                                                          *)
@@ -21,10 +24,19 @@ struct
     type t = real array
 
     fun fromArray a =
-      if Array.length a = 0 then raise Domain else a
+      if Array.length a = 0 then raise Domain
+      else Array.tabulate (Array.length a, fn i => Array.sub (a, i))
+
+    (* does amps have a nonzero entry for a harmonic h with 2h >= size? *)
+    fun tooHigh (size, amps) =
+      let
+        fun go ([], _) = false
+          | go (a :: rest, h) =
+              (h >= size - h andalso not (Real.== (a, 0.0))) orelse go (rest, h + 1)
+      in go (amps, 1) end
 
     fun fromHarmonics { size, amps } =
-      if size <= 0 then raise Domain
+      if size <= 0 orelse tooHigh (size, amps) then raise Domain
       else
         let
           fun valueAt i =
@@ -64,7 +76,10 @@ struct
   (* basic oscillators                                                  *)
   (* ------------------------------------------------------------------ *)
 
-  fun sineOsc spec = Wav.sine spec
+  fun sineOsc { freq, dur, rate } =
+    Array.tabulate
+      (nSamples (dur, rate),
+       fn j => Math.sin (2.0 * pi * freq * real j / real rate))
 
   (* ------------------------------------------------------------------ *)
   (* additive synthesis                                                 *)
@@ -73,13 +88,17 @@ struct
   fun additive { freq, dur, rate, partials } =
     let
       val n = nSamples (dur, rate)
+      (* partials at or above half the sample rate would alias: leave them out *)
+      fun audible k = Real.abs freq * real (k + 1) < real rate / 2.0
       fun valueAt j =
         let
           fun loop ([], _, acc) = acc
             | loop ({ amp, phase } :: rest, k, acc) =
-                loop (rest, k + 1,
-                      acc + amp * Math.sin
-                              (2.0 * pi * freq * real (k + 1) * real j / real rate + phase))
+                if not (audible k) then acc    (* and so are all the later ones *)
+                else
+                  loop (rest, k + 1,
+                        acc + amp * Math.sin
+                                (2.0 * pi * freq * real (k + 1) * real j / real rate + phase))
         in
           loop (partials, 0, 0.0)
         end
@@ -145,7 +164,7 @@ struct
           (fn { startSec, durSec, freq, velocity } =>
              let
                val buf = note v rate { freq = freq, dur = durSec, velocity = velocity }
-               val off = Int.max (0, Real.floor (startSec * real rate))
+               val off = nSamples (startSec, rate)
              in
                (off, buf)
              end)
